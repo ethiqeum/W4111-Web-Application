@@ -4,6 +4,9 @@ import os
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -15,26 +18,47 @@ if __package__ in (None, ""):
         HarryPotterCollection,
         HarryPotterResource,
     )
+    from app.resources.CustomerResource import Customer, CustomerCollection, CustomerResource
+    from app.resources.OrderResource import Order, OrderCollection, OrderResource
+    from app.resources.OrderDetailsResource import (
+        OrderDetail,
+        OrderDetailCollection,
+        OrderDetailsResource,
+    )
 else:
     from .resources.HarryPotterResource import (
         HarryPotterCharacter,
         HarryPotterCollection,
         HarryPotterResource,
     )
+    from .resources.CustomerResource import Customer, CustomerCollection, CustomerResource
+    from .resources.OrderResource import Order, OrderCollection, OrderResource
+    from .resources.OrderDetailsResource import (
+        OrderDetail,
+        OrderDetailCollection,
+        OrderDetailsResource,
+    )
 
 
 def _get_app_name() -> str:
-    # Keep settings minimal in this starter; use environment variables when needed.
     return os.getenv("APP_NAME", "Starter FastAPI App")
 
 
 app = FastAPI(title=_get_app_name(), version="0.1.0")
+
 harry_potter_resource = HarryPotterResource()
+customer_resource = CustomerResource()
+order_resource = OrderResource()
+order_details_resource = OrderDetailsResource()
 
 
 class EchoRequest(BaseModel):
     message: str
 
+
+# ---------------------------------------------------------------------------
+# Root / utility
+# ---------------------------------------------------------------------------
 
 @app.get("/", tags=["root"])
 def read_root() -> dict[str, str]:
@@ -50,6 +74,10 @@ def health() -> dict[str, str]:
 def echo(payload: EchoRequest) -> EchoRequest:
     return payload
 
+
+# ---------------------------------------------------------------------------
+# Harry Potter (example / reference)
+# ---------------------------------------------------------------------------
 
 @app.get("/harry-potter", tags=["harry-potter"])
 def get_harry_potter_characters(
@@ -98,6 +126,154 @@ def delete_harry_potter_character(character_id: str) -> dict[str, int]:
     return {"deleted": deleted}
 
 
+# ---------------------------------------------------------------------------
+# Customers
+# ---------------------------------------------------------------------------
+
+@app.get("/customers", tags=["customers"])
+def get_customers(
+    customerName: str | None = None,
+    city: str | None = None,
+    country: str | None = None,
+    salesRepEmployeeNumber: int | None = None,
+) -> CustomerCollection:
+    template: dict = {}
+    if customerName is not None:
+        template["customerName"] = customerName
+    if city is not None:
+        template["city"] = city
+    if country is not None:
+        template["country"] = country
+    if salesRepEmployeeNumber is not None:
+        template["salesRepEmployeeNumber"] = salesRepEmployeeNumber
+    return customer_resource.get(template)
+
+
+@app.post("/customers", tags=["customers"])
+def create_customer(new_data: Customer) -> str:
+    return customer_resource.post(new_data)
+
+
+@app.get("/customers/{customerNumber}", tags=["customers"])
+def get_customer_by_id(customerNumber: int) -> Customer:
+    try:
+        return customer_resource.get_by_id(str(customerNumber))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/customers/{customerNumber}", tags=["customers"])
+def update_customer(customerNumber: int, new_data: Customer) -> dict[str, int]:
+    updated = customer_resource.put(str(customerNumber), new_data)
+    if updated == 0:
+        raise HTTPException(status_code=404, detail=f"No customer with customerNumber {customerNumber}")
+    return {"updated": updated}
+
+
+@app.delete("/customers/{customerNumber}", tags=["customers"])
+def delete_customer(customerNumber: int) -> dict[str, int]:
+    deleted = customer_resource.delete(str(customerNumber))
+    return {"deleted": deleted}
+
+
+# ---------------------------------------------------------------------------
+# Orders
+# ---------------------------------------------------------------------------
+
+@app.get("/orders", tags=["orders"])
+def get_orders(
+    status: str | None = None,
+    customerNumber: int | None = None,
+) -> OrderCollection:
+    template: dict = {}
+    if status is not None:
+        template["status"] = status
+    if customerNumber is not None:
+        template["customerNumber"] = customerNumber
+    return order_resource.get(template)
+
+
+@app.post("/orders", tags=["orders"])
+def create_order(new_data: Order) -> str:
+    return order_resource.post(new_data)
+
+
+@app.get("/orders/{orderNumber}", tags=["orders"])
+def get_order_by_id(orderNumber: int) -> Order:
+    try:
+        return order_resource.get_by_id(str(orderNumber))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/orders/{orderNumber}", tags=["orders"])
+def update_order(orderNumber: int, new_data: Order) -> dict[str, int]:
+    updated = order_resource.put(str(orderNumber), new_data)
+    if updated == 0:
+        raise HTTPException(status_code=404, detail=f"No order with orderNumber {orderNumber}")
+    return {"updated": updated}
+
+
+@app.delete("/orders/{orderNumber}", tags=["orders"])
+def delete_order(orderNumber: int) -> dict[str, int]:
+    deleted = order_resource.delete(str(orderNumber))
+    return {"deleted": deleted}
+
+
+# ---------------------------------------------------------------------------
+# Order Details  (composite PK: orderNumber + productCode)
+# ---------------------------------------------------------------------------
+
+@app.get("/orderdetails", tags=["orderdetails"])
+def get_order_details(
+    orderNumber: int | None = None,
+    productCode: str | None = None,
+) -> OrderDetailCollection:
+    template: dict = {}
+    if orderNumber is not None:
+        template["orderNumber"] = orderNumber
+    if productCode is not None:
+        template["productCode"] = productCode
+    return order_details_resource.get(template)
+
+
+@app.post("/orderdetails", tags=["orderdetails"])
+def create_order_detail(new_data: OrderDetail) -> str:
+    return order_details_resource.post(new_data)
+
+
+@app.get("/orders/{orderNumber}/orderdetails", tags=["orderdetails"])
+def get_order_details_for_order(orderNumber: int) -> OrderDetailCollection:
+    return order_details_resource.get({"orderNumber": orderNumber})
+
+
+@app.get("/orders/{orderNumber}/orderdetails/{productCode}", tags=["orderdetails"])
+def get_order_detail_by_composite(orderNumber: int, productCode: str) -> OrderDetail:
+    try:
+        return order_details_resource.get_by_composite(orderNumber, productCode)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.put("/orders/{orderNumber}/orderdetails/{productCode}", tags=["orderdetails"])
+def update_order_detail(
+    orderNumber: int, productCode: str, new_data: OrderDetail
+) -> dict[str, int]:
+    updated = order_details_resource.put_by_composite(orderNumber, productCode, new_data)
+    if updated == 0:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No order detail for orderNumber={orderNumber}, productCode={productCode!r}",
+        )
+    return {"updated": updated}
+
+
+@app.delete("/orders/{orderNumber}/orderdetails/{productCode}", tags=["orderdetails"])
+def delete_order_detail(orderNumber: int, productCode: str) -> dict[str, int]:
+    deleted = order_details_resource.delete_by_composite(orderNumber, productCode)
+    return {"deleted": deleted}
+
+
 if __name__ == "__main__":
     import uvicorn
 
@@ -105,4 +281,3 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
 
     uvicorn.run(app, host=host, port=port)
-
